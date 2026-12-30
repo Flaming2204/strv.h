@@ -2,6 +2,7 @@
 #define STRV_H
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 typedef struct {
@@ -26,27 +27,44 @@ void printsvln(const strv *view);
 /// character is not found within the buffer, the last character of the 
 /// buffer is set as the last character of view->ptr.
 /// 
-/// view->ptr is set to NULL if it would be moved outside of the buffer.
+/// view->ptr is set to NULL if it was moved outside of the buffer.
 /// @param view The string view to advance.
 /// @param delimiter Sets the character delimiting sections of the buffer.
 /// @param buffer The buffer to advance the view within.
 /// @param bufsize The size of the buffer to advance the view within.
 /// @return 1 if the view was successfully moved. Returns 0 if view->ptr
-///         would be moved outside of the buffer.
+///         had been moved outside of the buffer.
 int strv_advance(strv *view, char delimiter, const char *buffer, size_t bufsize);
+
 /// Moves view->ptr to the next occurence of '\n' within the buffer. If 
 /// view->ptr is NULL, it is set to the first character in the provided 
 /// buffer. view->len is then set to stop before the new next '\n'. If 
 /// the new next '\n' is not found within the buffer, the last character 
 /// of the buffer is set as the last character of view->ptr.
 /// 
-/// view->ptr is set to NULL if it would be moved outside of the buffer.
+/// view->ptr is set to NULL if it was moved outside of the buffer.
 /// @param view The string view to advance.
 /// @param buffer The buffer to advance the view within.
 /// @param bufsize The size of the buffer to advance the view within.
 /// @return 1 if the view was successfully moved. Returns 0 if view->ptr
-///         would be moved outside of the buffer.
+///         had been moved outside of the buffer.
 int strv_advanceln(strv *view, const char *buffer, size_t bufsize);
+
+/// Moves view->ptr to the next occurence of any specified delimiter within
+/// the buffer. If view->ptr is NULL, it is set to the first character in the
+/// provided buffer. view->len is then set to stop before the new next given
+/// delimiter. If the new next delimiter is not found within the buffer, the
+/// last character of the buffer is set as the lat character of view->ptr.
+/// 
+/// view->ptr is set to NUL if it was moved outside of the buffer.
+/// @param view The string view to advance.
+/// @param delimiters A C style string as just a list of all characters to
+///                   consider as delimiters.
+/// @param buffer The buffer to advance the view within.
+/// @param bufsize THe size of the buffer to advance the view within.
+/// @return 1 if the view was successfully moved. Returns 0 if view->ptr
+//          had been moved outside of the buffer.
+int strv_advancemd(strv *view, const char *delimiters, const char *buffer, size_t bufsize);
 
 /// Cuts off the view before index.
 /// @param view The view to cut.
@@ -170,7 +188,7 @@ int strv_advance(strv *view, char delimiter, const char *buffer, size_t bufsize)
     
     if(view->ptr == NULL) {
         view->ptr = buffer;
-        first_delim = memchr(view->ptr, delimiter, bufsize - (view->ptr - buffer));
+        first_delim = (const char*)memchr(view->ptr, delimiter, bufsize - (view->ptr - buffer));
         if(first_delim == NULL) {
             view->len = buffer + bufsize - view->ptr;
         } else {
@@ -179,7 +197,7 @@ int strv_advance(strv *view, char delimiter, const char *buffer, size_t bufsize)
         return 1;
     } 
 
-    next_delim = memchr(view->ptr, delimiter, bufsize - (view->ptr - buffer));
+    next_delim = (const char*)memchr(view->ptr, delimiter, bufsize - (view->ptr - buffer));
     if(next_delim == NULL) {
         view->ptr = NULL;
         view->len = 0;
@@ -193,7 +211,7 @@ int strv_advance(strv *view, char delimiter, const char *buffer, size_t bufsize)
         return 0;
     }
     
-    nnext_delim = memchr(view->ptr, delimiter, bufsize - (view->ptr - buffer));
+    nnext_delim = (const char*)memchr(view->ptr, delimiter, bufsize - (view->ptr - buffer));
     if(nnext_delim == NULL) {
         view->len = buffer + bufsize - view->ptr;
     } else {
@@ -208,6 +226,80 @@ int strv_advance(strv *view, char delimiter, const char *buffer, size_t bufsize)
 
 int strv_advanceln(strv *view, const char *buffer, size_t bufsize) {
     return strv_advance(view, '\n', buffer, bufsize);
+}
+
+int strv_advancemd(strv *view, const char *delimiters, const char *buffer, size_t bufsize) {
+    if(view == NULL) {
+        fprintf(stderr, "ERROR: Provided strv is NULL\n");
+        exit(-1);
+    }    
+    if(buffer == NULL) {
+        fprintf(stderr, "ERROR: Provided buffer is NULL\n");
+        exit(-1);
+    }    
+    const char *buffer_end;
+    const char *first_delim;
+    const char *next_delim;
+    const char *nnext_delim;
+
+    const size_t dc = strlen(delimiters);
+
+    buffer_end = buffer + bufsize;
+    
+    if(view->ptr == NULL) {
+        view->ptr = buffer;
+        first_delim = NULL;
+        for(size_t d = 0; d < dc; d++) {
+            const char *new_delim = (const char*)memchr(view->ptr, delimiters[d], bufsize - (view->ptr - buffer));
+            if(new_delim == NULL) continue;
+            if(first_delim == NULL) {first_delim = new_delim; continue;}
+            if(new_delim < first_delim) first_delim = new_delim;
+        }
+        if(first_delim == NULL) {
+            view->len = buffer + bufsize - view->ptr;
+        } else {
+            view->len = first_delim - view->ptr;
+        }
+        return 1;
+    } 
+
+    next_delim = NULL;
+        for(size_t d = 0; d < dc; d++) {
+            const char *new_delim = (const char*)memchr(view->ptr, delimiters[d], bufsize - (view->ptr - buffer));
+            if(new_delim == NULL) continue;
+            if(next_delim == NULL) {next_delim = new_delim; continue;}
+            if(new_delim < next_delim) next_delim = new_delim;
+        }
+    if(next_delim == NULL) {
+        view->ptr = NULL;
+        view->len = 0;
+        return 0;
+    }
+
+    view->ptr = next_delim + 1;
+
+    if(view->ptr < buffer || buffer_end < view->ptr) {
+        view->len = 0;
+        return 0;
+    }
+    
+    nnext_delim = NULL;
+        for(size_t d = 0; d < dc; d++) {
+            const char *new_delim = (const char*)memchr(view->ptr, delimiters[d], bufsize - (view->ptr - buffer));
+            if(new_delim == NULL) continue;
+            if(nnext_delim == NULL) {nnext_delim = new_delim; continue;}
+            if(new_delim < nnext_delim) nnext_delim = new_delim;
+        }
+    if(nnext_delim == NULL) {
+        view->len = buffer + bufsize - view->ptr;
+    } else {
+        view->len = nnext_delim - view->ptr;
+    }
+    
+    if(buffer_end < view->ptr + view->len) {
+        view->len = buffer + bufsize - view->ptr;
+    }
+    return 1;
 }
 
 int strv_icutr(strv *view, size_t index) {
